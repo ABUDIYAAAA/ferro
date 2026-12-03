@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/ABUDIYAAAA/ferro/internal/command"
 	"github.com/ABUDIYAAAA/ferro/internal/config"
 	"github.com/ABUDIYAAAA/ferro/internal/server"
 )
@@ -27,7 +28,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := server.New(cfg, server.WithLogger(logger))
+	router := command.NewDefaultRouter()
+	srv := server.New(
+		cfg,
+		server.WithLogger(logger),
+		server.WithHandler(router.Execute),
+	)
 	if err := srv.ListenAndServe(ctx); err != nil {
 		logger.Error("server exited with error", "err", err)
 		os.Exit(1)

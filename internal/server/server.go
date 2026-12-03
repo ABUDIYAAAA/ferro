@@ -1,4 +1,4 @@
-// Package server implements the TCP server speaking RESP2.
+// Package server implements the TCP server speaking RESP.
 package server
 
 import (
@@ -14,32 +14,21 @@ import (
 	"github.com/ABUDIYAAAA/ferro/internal/resp"
 )
 
-// Handler processes a decoded RESP2 command (command name + arguments)
-// and returns a RESP2 response value.
-type Handler func(args []string) resp.Value
+// Handler processes a decoded RESP command and returns a RESP response.
+type Handler func(ctx context.Context, args []string) resp.Value
 
 // Option configures a Server.
 type Option func(*Server)
 
-// WithHandler sets the command handler used for incoming RESP2 commands.
 func WithHandler(h Handler) Option {
-	return func(s *Server) {
-		if h != nil {
-			s.handler = h
-		}
-	}
+	return func(s *Server) { s.handler = h }
 }
 
-// WithLogger sets the structured logger used by the server.
 func WithLogger(l *slog.Logger) Option {
-	return func(s *Server) {
-		if l != nil {
-			s.logger = l
-		}
-	}
+	return func(s *Server) { s.logger = l }
 }
 
-// Server is a concurrent TCP server that speaks RESP2.
+// Server is a concurrent TCP server that speaks RESP2/RESP3.
 type Server struct {
 	cfg     config.Config
 	handler Handler
@@ -50,7 +39,7 @@ type Server struct {
 	wg    sync.WaitGroup
 }
 
-// New creates a new RESP2 Server with the given configuration and options.
+// New creates a new RESP Server with the given configuration and options.
 func New(cfg config.Config, opts ...Option) *Server {
 	s := &Server{
 		cfg:    cfg,
@@ -63,12 +52,8 @@ func New(cfg config.Config, opts ...Option) *Server {
 	return s
 }
 
-// ListenAndServe binds to cfg.Addr() and serves RESP2 connections until ctx is cancelled.
+// ListenAndServe binds to cfg.Addr() and serves connections until ctx is cancelled.
 func (s *Server) ListenAndServe(ctx context.Context) error {
-	if err := s.cfg.Validate(); err != nil {
-		return err
-	}
-
 	ln, err := net.Listen("tcp", s.cfg.Addr())
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", s.cfg.Addr(), err)
@@ -76,20 +61,16 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	return s.Serve(ctx, ln)
 }
 
-// Serve accepts and handles RESP2 connections on ln until ctx is cancelled.
-// On cancellation, it stops accepting new connections, closes active connections,
-// and waits for all connection goroutines to exit cleanly.
+// Serve accepts and handles connections on ln until ctx is cancelled.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.logger.Info("ferro listening", "addr", ln.Addr().String())
 
-	// Close the listener and active connections when ctx is cancelled.
 	go func() {
 		<-ctx.Done()
 		_ = ln.Close()
 		s.closeAllConns()
 	}()
 
-	var acceptErr error
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -100,7 +81,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			continue
 		}
 
-		if !s.trackConn(conn, true) {
+		if !s.addConn(conn) {
 			_ = conn.Close()
 			continue
 		}
@@ -108,29 +89,30 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
-			defer s.trackConn(conn, false)
+			defer s.removeConn(conn)
 			defer conn.Close()
-			s.handleConn(conn)
+			s.handleConn(ctx, conn)
 		}()
 	}
 
 	s.wg.Wait()
-	return acceptErr
+	return nil
 }
 
-func (s *Server) trackConn(conn net.Conn, add bool) bool {
+func (s *Server) addConn(conn net.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if add {
-		if s.conns == nil {
-			return false
-		}
-		s.conns[conn] = struct{}{}
-		return true
+	if s.conns == nil {
+		return false
 	}
-	delete(s.conns, conn)
+	s.conns[conn] = struct{}{}
 	return true
+}
+
+func (s *Server) removeConn(conn net.Conn) {
+	s.mu.Lock()
+	delete(s.conns, conn)
+	s.mu.Unlock()
 }
 
 func (s *Server) closeAllConns() {
@@ -142,7 +124,7 @@ func (s *Server) closeAllConns() {
 	s.conns = nil
 }
 
-func (s *Server) handleConn(conn net.Conn) {
+func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 	remote := conn.RemoteAddr().String()
 	s.logger.Info("client connected", "remote", remote)
 	defer s.logger.Info("client disconnected", "remote", remote)
@@ -166,7 +148,7 @@ func (s *Server) handleConn(conn net.Conn) {
 
 		var reply resp.Value
 		if s.handler != nil {
-			reply = s.handler(args)
+			reply = s.handler(ctx, args)
 		} else {
 			reply = resp.Errorf("ERR unknown command '%s'", args[0])
 		}
@@ -176,7 +158,6 @@ func (s *Server) handleConn(conn net.Conn) {
 			return
 		}
 
-		// Flush when there are no more pipelined commands buffered.
 		if r.Buffered() == 0 {
 			if err := w.Flush(); err != nil {
 				s.logger.Warn("flush error", "remote", remote, "err", err)

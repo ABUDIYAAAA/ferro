@@ -2,7 +2,6 @@
 package config
 
 import (
-	"fmt"
 	"net"
 	"strconv"
 )
@@ -29,12 +28,4 @@ func NewConfig() Config {
 // Addr returns the host:port network address suitable for net.Listen.
 func (c Config) Addr() string {
 	return net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
-}
-
-// Validate checks that the configuration values are valid.
-func (c Config) Validate() error {
-	if c.Port < 0 || c.Port > 65535 {
-		return fmt.Errorf("invalid port %d: must be between 0 and 65535", c.Port)
-	}
-	return nil
 }

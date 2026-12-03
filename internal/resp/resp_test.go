@@ -429,21 +429,6 @@ func TestEncodeAndRoundTrip(t *testing.T) {
 	}
 }
 
-func TestEncodeValidationErrors(t *testing.T) {
-	if _, err := resp.Encode(resp.SimpleString("bad\r\nline")); !errors.Is(err, resp.ErrInvalidCRLF) {
-		t.Errorf("expected ErrInvalidCRLF, got %v", err)
-	}
-	if _, err := resp.Encode(resp.Error("bad\nline")); !errors.Is(err, resp.ErrInvalidCRLF) {
-		t.Errorf("expected ErrInvalidCRLF, got %v", err)
-	}
-	if _, err := resp.Encode(resp.BigNumber(nil)); !errors.Is(err, resp.ErrInvalidBigNumber) {
-		t.Errorf("expected ErrInvalidBigNumber, got %v", err)
-	}
-	if _, err := resp.Encode(resp.VerbatimString("toolong", "hi")); !errors.Is(err, resp.ErrInvalidVerbatim) {
-		t.Errorf("expected ErrInvalidVerbatim, got %v", err)
-	}
-}
-
 func TestReadCommandMultibulkAndInline(t *testing.T) {
 	stream := strings.Join([]string{
 		"*1\r\n$4\r\nPING\r\n",

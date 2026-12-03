@@ -80,7 +80,7 @@ func TestServerNoHandlerReturnsUnknownCommand(t *testing.T) {
 
 func TestServerInlineAndPipelining(t *testing.T) {
 	// Echo back the decoded args as a RESP2 array to verify framing and pipelining.
-	echoArgs := func(args []string) resp.Value {
+	echoArgs := func(_ context.Context, args []string) resp.Value {
 		elems := make([]resp.Value, len(args))
 		for i, a := range args {
 			elems[i] = resp.BulkString(a)
@@ -147,7 +147,7 @@ func TestServerProtocolErrorClosesConn(t *testing.T) {
 }
 
 func TestServerConcurrentClients(t *testing.T) {
-	addr, _ := startTestServer(t, server.WithHandler(func(args []string) resp.Value {
+	addr, _ := startTestServer(t, server.WithHandler(func(_ context.Context, args []string) resp.Value {
 		return resp.Integer(int64(len(args)))
 	}))
 

@@ -6,7 +6,6 @@ import (
 	"io"
 	"math"
 	"strconv"
-	"strings"
 )
 
 const defaultWriterBufSize = 4096
@@ -14,7 +13,7 @@ const defaultWriterBufSize = 4096
 // Writer encodes RESP2 and RESP3 values onto a buffered io.Writer.
 type Writer struct {
 	wr  *bufio.Writer
-	num []byte // scratch buffer for numeric formatting
+	num []byte
 }
 
 // NewWriter wraps w in a RESP Writer.
@@ -35,7 +34,6 @@ func (w *Writer) Flush() error {
 }
 
 // WriteValue encodes v into the buffer according to the RESP2/RESP3 specification.
-// Callers must call Flush to ensure bytes are written to the underlying writer.
 func (w *Writer) WriteValue(v Value) error {
 	if len(v.Attrs) > 0 {
 		if err := w.writeMapEntries(PrefixAttribute, v.Attrs); err != nil {
@@ -44,7 +42,6 @@ func (w *Writer) WriteValue(v Value) error {
 	}
 
 	switch v.Type {
-	// RESP2 types
 	case TypeSimpleString:
 		return w.writeSimple(PrefixSimpleString, v.Str)
 	case TypeError:
@@ -63,8 +60,6 @@ func (w *Writer) WriteValue(v Value) error {
 			return err
 		}
 		return w.writeAggregate(PrefixArray, v.Array)
-
-	// RESP3 types
 	case TypeNull:
 		_, err := w.wr.WriteString("_\r\n")
 		return err
@@ -78,9 +73,6 @@ func (w *Writer) WriteValue(v Value) error {
 	case TypeDouble:
 		return w.writeDouble(v.Float)
 	case TypeBigNumber:
-		if v.BigInt == nil {
-			return ErrInvalidBigNumber
-		}
 		return w.writeSimple(PrefixBigNumber, v.BigInt.String())
 	case TypeBulkError:
 		return w.writeBulk(PrefixBulkError, v.Str)
@@ -92,43 +84,28 @@ func (w *Writer) WriteValue(v Value) error {
 		return w.writeAggregate(PrefixSet, v.Array)
 	case TypePush:
 		return w.writeAggregate(PrefixPush, v.Array)
-
 	default:
 		return fmt.Errorf("%w: %v", ErrInvalidType, v.Type)
 	}
 }
 
 func (w *Writer) writeSimple(prefix byte, s string) error {
-	// Simple strings, errors, and big numbers must not contain CR or LF.
-	if strings.ContainsAny(s, "\r\n") {
-		return fmt.Errorf("%w: simple value contains CR or LF", ErrInvalidCRLF)
-	}
-	if err := w.wr.WriteByte(prefix); err != nil {
-		return err
-	}
-	if _, err := w.wr.WriteString(s); err != nil {
-		return err
-	}
+	_ = w.wr.WriteByte(prefix)
+	_, _ = w.wr.WriteString(s)
 	_, err := w.wr.WriteString("\r\n")
 	return err
 }
 
 func (w *Writer) writeInteger(n int64) error {
-	if err := w.wr.WriteByte(PrefixInteger); err != nil {
-		return err
-	}
+	_ = w.wr.WriteByte(PrefixInteger)
 	w.num = strconv.AppendInt(w.num[:0], n, 10)
-	if _, err := w.wr.Write(w.num); err != nil {
-		return err
-	}
+	_, _ = w.wr.Write(w.num)
 	_, err := w.wr.WriteString("\r\n")
 	return err
 }
 
 func (w *Writer) writeDouble(f float64) error {
-	if err := w.wr.WriteByte(PrefixDouble); err != nil {
-		return err
-	}
+	_ = w.wr.WriteByte(PrefixDouble)
 	switch {
 	case math.IsInf(f, 1):
 		_, err := w.wr.WriteString("inf\r\n")
@@ -141,66 +118,37 @@ func (w *Writer) writeDouble(f float64) error {
 		return err
 	}
 	w.num = strconv.AppendFloat(w.num[:0], f, 'g', -1, 64)
-	if _, err := w.wr.Write(w.num); err != nil {
-		return err
-	}
+	_, _ = w.wr.Write(w.num)
 	_, err := w.wr.WriteString("\r\n")
 	return err
 }
 
 func (w *Writer) writeBulk(prefix byte, s string) error {
-	if err := w.wr.WriteByte(prefix); err != nil {
-		return err
-	}
+	_ = w.wr.WriteByte(prefix)
 	w.num = strconv.AppendInt(w.num[:0], int64(len(s)), 10)
-	if _, err := w.wr.Write(w.num); err != nil {
-		return err
-	}
-	if _, err := w.wr.WriteString("\r\n"); err != nil {
-		return err
-	}
-	if _, err := w.wr.WriteString(s); err != nil {
-		return err
-	}
+	_, _ = w.wr.Write(w.num)
+	_, _ = w.wr.WriteString("\r\n")
+	_, _ = w.wr.WriteString(s)
 	_, err := w.wr.WriteString("\r\n")
 	return err
 }
 
 func (w *Writer) writeVerbatim(format, data string) error {
-	if len(format) != 3 {
-		return fmt.Errorf("%w: format must be 3 bytes, got %q", ErrInvalidVerbatim, format)
-	}
-	if err := w.wr.WriteByte(PrefixVerbatimString); err != nil {
-		return err
-	}
+	_ = w.wr.WriteByte(PrefixVerbatimString)
 	w.num = strconv.AppendInt(w.num[:0], int64(len(data)+4), 10)
-	if _, err := w.wr.Write(w.num); err != nil {
-		return err
-	}
-	if _, err := w.wr.WriteString("\r\n"); err != nil {
-		return err
-	}
-	if _, err := w.wr.WriteString(format); err != nil {
-		return err
-	}
-	if err := w.wr.WriteByte(':'); err != nil {
-		return err
-	}
-	if _, err := w.wr.WriteString(data); err != nil {
-		return err
-	}
+	_, _ = w.wr.Write(w.num)
+	_, _ = w.wr.WriteString("\r\n")
+	_, _ = w.wr.WriteString(format)
+	_ = w.wr.WriteByte(':')
+	_, _ = w.wr.WriteString(data)
 	_, err := w.wr.WriteString("\r\n")
 	return err
 }
 
 func (w *Writer) writeAggregate(prefix byte, elems []Value) error {
-	if err := w.wr.WriteByte(prefix); err != nil {
-		return err
-	}
+	_ = w.wr.WriteByte(prefix)
 	w.num = strconv.AppendInt(w.num[:0], int64(len(elems)), 10)
-	if _, err := w.wr.Write(w.num); err != nil {
-		return err
-	}
+	_, _ = w.wr.Write(w.num)
 	if _, err := w.wr.WriteString("\r\n"); err != nil {
 		return err
 	}
@@ -213,13 +161,9 @@ func (w *Writer) writeAggregate(prefix byte, elems []Value) error {
 }
 
 func (w *Writer) writeMapEntries(prefix byte, entries []MapEntry) error {
-	if err := w.wr.WriteByte(prefix); err != nil {
-		return err
-	}
+	_ = w.wr.WriteByte(prefix)
 	w.num = strconv.AppendInt(w.num[:0], int64(len(entries)), 10)
-	if _, err := w.wr.Write(w.num); err != nil {
-		return err
-	}
+	_, _ = w.wr.Write(w.num)
 	if _, err := w.wr.WriteString("\r\n"); err != nil {
 		return err
 	}

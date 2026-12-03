@@ -533,69 +533,33 @@ func (r *Reader) consumeStreamEnd() (bool, error) {
 
 // readCRLFLine reads a line terminated by "\r\n" and returns it without the terminator.
 func (r *Reader) readCRLFLine() (string, error) {
-	line, err := r.rd.ReadSlice('\n')
+	line, err := r.rd.ReadString('\n')
 	if err != nil {
-		if errors.Is(err, bufio.ErrBufferFull) {
-			var sb strings.Builder
-			sb.Write(line)
-			for errors.Is(err, bufio.ErrBufferFull) {
-				if sb.Len() > MaxInlineSize {
-					return "", ErrInlineTooLong
-				}
-				line, err = r.rd.ReadSlice('\n')
-				sb.Write(line)
-			}
-			if err != nil {
-				if errors.Is(err, io.EOF) {
-					return "", ErrUnexpectedEOF
-				}
-				return "", err
-			}
-			s := sb.String()
-			if len(s) < 2 || s[len(s)-2] != '\r' {
-				return "", ErrInvalidCRLF
-			}
-			return s[:len(s)-2], nil
-		}
 		if errors.Is(err, io.EOF) {
 			return "", ErrUnexpectedEOF
 		}
 		return "", err
 	}
-
 	if len(line) < 2 || line[len(line)-2] != '\r' {
 		return "", ErrInvalidCRLF
 	}
-	return string(line[:len(line)-2]), nil
+	return line[:len(line)-2], nil
 }
 
 // readInline reads a Redis inline command line (terminated by \n or \r\n)
 // and splits it into arguments, honoring single and double quotes.
 func (r *Reader) readInline() ([]string, error) {
-	var sb strings.Builder
-	for {
-		chunk, err := r.rd.ReadSlice('\n')
-		sb.Write(chunk)
-		if sb.Len() > MaxInlineSize {
-			return nil, ErrInlineTooLong
-		}
-		if err == nil {
-			break
-		}
-		if errors.Is(err, bufio.ErrBufferFull) {
-			continue
-		}
-		if errors.Is(err, io.EOF) {
-			if sb.Len() == 0 {
-				return nil, io.EOF
-			}
-			break
-		}
+	line, err := r.rd.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
-
-	line := strings.TrimRight(sb.String(), "\r\n")
-	return splitInlineArgs(line)
+	if len(line) == 0 {
+		return nil, io.EOF
+	}
+	if len(line) > MaxInlineSize {
+		return nil, ErrInlineTooLong
+	}
+	return splitInlineArgs(strings.TrimRight(line, "\r\n"))
 }
 
 // splitInlineArgs tokenizes a Redis inline command line.

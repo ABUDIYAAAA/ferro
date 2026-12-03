@@ -180,10 +180,7 @@ func NullBulkString() Value {
 
 // Array constructs a RESP Array value (*len\r\n...).
 func Array(elems ...Value) Value {
-	if elems == nil {
-		elems = []Value{}
-	}
-	return Value{Type: TypeArray, Array: elems}
+	return Value{Type: TypeArray, Array: append([]Value{}, elems...)}
 }
 
 // NullArray constructs a RESP2 Null Array value (*-1\r\n).
@@ -208,11 +205,7 @@ func Double(f float64) Value {
 
 // BigNumber constructs a RESP3 Big Number value ((n\r\n).
 func BigNumber(n *big.Int) Value {
-	var cp *big.Int
-	if n != nil {
-		cp = new(big.Int).Set(n)
-	}
-	return Value{Type: TypeBigNumber, BigInt: cp}
+	return Value{Type: TypeBigNumber, BigInt: n}
 }
 
 // BulkError constructs a RESP3 Bulk Error value (!len\r\nmsg\r\n).
@@ -228,26 +221,17 @@ func VerbatimString(format, data string) Value {
 
 // Map constructs a RESP3 Map value (%len\r\n...).
 func Map(entries ...MapEntry) Value {
-	if entries == nil {
-		entries = []MapEntry{}
-	}
-	return Value{Type: TypeMap, Map: entries}
+	return Value{Type: TypeMap, Map: append([]MapEntry{}, entries...)}
 }
 
 // Set constructs a RESP3 Set value (~len\r\n...).
 func Set(elems ...Value) Value {
-	if elems == nil {
-		elems = []Value{}
-	}
-	return Value{Type: TypeSet, Array: elems}
+	return Value{Type: TypeSet, Array: append([]Value{}, elems...)}
 }
 
 // Push constructs a RESP3 Push value (>len\r\n...).
 func Push(elems ...Value) Value {
-	if elems == nil {
-		elems = []Value{}
-	}
-	return Value{Type: TypePush, Array: elems}
+	return Value{Type: TypePush, Array: append([]Value{}, elems...)}
 }
 
 // Common pre-built RESP responses.
