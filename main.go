@@ -1,24 +1,37 @@
 package main
 
 import (
+	"context"
 	"flag"
-	"log"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/ABUDIYAAAA/ferro/internal/config"
 	"github.com/ABUDIYAAAA/ferro/internal/server"
 )
 
-func setupFlags() *config.Config {
-	newConfig := config.NewConfig()
-	flag.StringVar(&newConfig.Host, "host", "0.0.0.0", "host for the dice server")
-	flag.IntVar(&newConfig.Port, "port", 7379, "port for the dice server")
+func parseFlags() config.Config {
+	cfg := config.NewConfig()
+	flag.StringVar(&cfg.Host, "host", config.DefaultHost, "host address to bind to")
+	flag.IntVar(&cfg.Port, "port", config.DefaultPort, "port to listen on")
 	flag.Parse()
-
-	return newConfig
+	return cfg
 }
 
 func main() {
-	config := setupFlags()
-	log.Println("Starting ferro....")
-	server.StartServer(config)
+	cfg := parseFlags()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srv := server.New(cfg, server.WithLogger(logger))
+	if err := srv.ListenAndServe(ctx); err != nil {
+		logger.Error("server exited with error", "err", err)
+		os.Exit(1)
+	}
+
+	logger.Info("ferro shut down cleanly")
 }
