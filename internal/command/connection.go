@@ -36,3 +36,17 @@ func handlePing(_ context.Context, cmd Cmd) resp.Value {
 	}
 	return resp.PONG
 }
+
+// EchoSpec returns the command Spec for ECHO <message>.
+func EchoSpec() Spec {
+	return Spec{
+		Name:    Echo,
+		MinArgs: 1,
+		MaxArgs: 1,
+		Handler: handleEcho,
+	}
+}
+
+func handleEcho(_ context.Context, cmd Cmd) resp.Value {
+	return resp.BulkString(cmd.Args[0])
+}

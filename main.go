@@ -17,6 +17,7 @@ func parseFlags() config.Config {
 	cfg := config.NewConfig()
 	flag.StringVar(&cfg.Host, "host", config.DefaultHost, "host address to bind to")
 	flag.IntVar(&cfg.Port, "port", config.DefaultPort, "port to listen on")
+	flag.IntVar(&cfg.MaxClients, "max-clients", config.DefaultMaxClients, "maximum concurrent client connections")
 	flag.Parse()
 	return cfg
 }

@@ -35,10 +35,9 @@ const (
 
 // Protocol safety limits matching Redis defaults.
 const (
-	MaxBulkSize   = 512 * 1024 * 1024 // 512 MiB
-	MaxArrayLen   = 1 << 20           // 1,048,576 elements
-	MaxInlineSize = 64 * 1024         // 64 KiB
-	MaxDepth      = 64                // Maximum nested aggregate depth
+	MaxBulkSize = 512 * 1024 * 1024 // 512 MiB
+	MaxArrayLen = 1 << 20           // 1,048,576 elements
+	MaxDepth    = 64                // Maximum nested aggregate depth
 )
 
 // Sentinel errors returned by the RESP reader and writer.
@@ -56,8 +55,6 @@ var (
 	ErrInvalidVerbatim    = errors.New("resp: invalid verbatim string")
 	ErrInvalidStreamChunk = errors.New("resp: invalid streamed string chunk")
 	ErrMaxDepthExceeded   = errors.New("resp: maximum nesting depth exceeded")
-	ErrInlineTooLong      = errors.New("resp: inline command exceeds maximum length")
-	ErrUnbalancedQuotes   = errors.New("resp: unbalanced quotes in inline command")
 	ErrUnexpectedEOF      = errors.New("resp: unexpected EOF")
 )
 

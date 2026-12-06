@@ -25,6 +25,7 @@ type Name string
 
 const (
 	Ping Name = "PING"
+	Echo Name = "ECHO"
 )
 
 func (n Name) Lower() string {
@@ -100,6 +101,7 @@ func NewRouter() *Router {
 func NewDefaultRouter() *Router {
 	r := NewRouter()
 	r.Register(PingSpec())
+	r.Register(EchoSpec())
 	return r
 }
 

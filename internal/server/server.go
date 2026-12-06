@@ -1,4 +1,5 @@
-// Package server implements the TCP server speaking RESP.
+// Package server implements a RESP TCP server backed by a single-threaded
+// command event loop.
 package server
 
 import (
@@ -14,7 +15,12 @@ import (
 	"github.com/ABUDIYAAAA/ferro/internal/resp"
 )
 
-// Handler processes a decoded RESP command and returns a RESP response.
+const requestQueueSize = 1024
+
+var errMaxClientsReached = errors.New("ERR max number of clients reached")
+
+// Handler processes a decoded RESP command inside the single-threaded event loop
+// and returns a RESP response.
 type Handler func(ctx context.Context, args []string) resp.Value
 
 // Option configures a Server.
@@ -28,28 +34,45 @@ func WithLogger(l *slog.Logger) Option {
 	return func(s *Server) { s.logger = l }
 }
 
-// Server is a concurrent TCP server that speaks RESP2/RESP3.
-type Server struct {
-	cfg     config.Config
-	handler Handler
-	logger  *slog.Logger
+type request struct {
+	args  []string
+	reply chan resp.Value
+}
 
-	mu    sync.Mutex
-	conns map[net.Conn]struct{}
-	wg    sync.WaitGroup
+// Server accepts concurrent TCP connections (up to cfg.MaxClients) for network
+// I/O and RESP framing, while executing all commands sequentially in a single
+// event loop goroutine.
+type Server struct {
+	cfg      config.Config
+	handler  Handler
+	logger   *slog.Logger
+	requests chan request
+
+	mu     sync.Mutex
+	conns  map[net.Conn]struct{}
+	closed bool
+	wg     sync.WaitGroup
 }
 
 // New creates a new RESP Server with the given configuration and options.
 func New(cfg config.Config, opts ...Option) *Server {
 	s := &Server{
-		cfg:    cfg,
-		logger: slog.Default(),
-		conns:  make(map[net.Conn]struct{}),
+		cfg:      cfg,
+		logger:   slog.Default(),
+		requests: make(chan request, requestQueueSize),
+		conns:    make(map[net.Conn]struct{}),
 	}
 	for _, opt := range opts {
 		opt(s)
 	}
 	return s
+}
+
+// ActiveConns returns the number of currently connected clients.
+func (s *Server) ActiveConns() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
 }
 
 // ListenAndServe binds to cfg.Addr() and serves connections until ctx is cancelled.
@@ -61,9 +84,16 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	return s.Serve(ctx, ln)
 }
 
-// Serve accepts and handles connections on ln until ctx is cancelled.
+// Serve runs the single-threaded command event loop and accepts TCP connections
+// on ln until ctx is cancelled.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.logger.Info("ferro listening", "addr", ln.Addr().String())
+
+	loopDone := make(chan struct{})
+	go func() {
+		defer close(loopDone)
+		s.runEventLoop(ctx)
+	}()
 
 	go func() {
 		<-ctx.Done()
@@ -81,7 +111,12 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			continue
 		}
 
-		if !s.addConn(conn) {
+		if err := s.addConn(conn); err != nil {
+			if errors.Is(err, errMaxClientsReached) {
+				w := resp.NewWriter(conn)
+				_ = w.WriteValue(resp.Error(errMaxClientsReached.Error()))
+				_ = w.Flush()
+			}
 			_ = conn.Close()
 			continue
 		}
@@ -96,17 +131,39 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	}
 
 	s.wg.Wait()
+	<-loopDone
 	return nil
 }
 
-func (s *Server) addConn(conn net.Conn) bool {
+// runEventLoop is the single goroutine that executes all commands sequentially.
+func (s *Server) runEventLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case req := <-s.requests:
+			var reply resp.Value
+			if s.handler != nil {
+				reply = s.handler(ctx, req.args)
+			} else {
+				reply = resp.Errorf("ERR unknown command '%s'", req.args[0])
+			}
+			req.reply <- reply
+		}
+	}
+}
+
+func (s *Server) addConn(conn net.Conn) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.conns == nil {
-		return false
+	if s.closed {
+		return net.ErrClosed
+	}
+	if s.cfg.MaxClients > 0 && len(s.conns) >= s.cfg.MaxClients {
+		return errMaxClientsReached
 	}
 	s.conns[conn] = struct{}{}
-	return true
+	return nil
 }
 
 func (s *Server) removeConn(conn net.Conn) {
@@ -118,19 +175,23 @@ func (s *Server) removeConn(conn net.Conn) {
 func (s *Server) closeAllConns() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.closed = true
 	for conn := range s.conns {
 		_ = conn.Close()
 	}
-	s.conns = nil
+	clear(s.conns)
 }
 
 func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 	remote := conn.RemoteAddr().String()
-	s.logger.Info("client connected", "remote", remote)
-	defer s.logger.Info("client disconnected", "remote", remote)
+	s.logger.Info("client connected", "remote", remote, "active_conns", s.ActiveConns())
+	defer func() {
+		s.logger.Info("client disconnected", "remote", remote)
+	}()
 
 	r := resp.NewReader(conn)
 	w := resp.NewWriter(conn)
+	replyCh := make(chan resp.Value, 1)
 
 	for {
 		args, err := r.ReadCommand()
@@ -144,13 +205,17 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 			return
 		}
 
-		s.logger.Info("received command", "remote", remote, "args", args)
+		select {
+		case s.requests <- request{args: args, reply: replyCh}:
+		case <-ctx.Done():
+			return
+		}
 
 		var reply resp.Value
-		if s.handler != nil {
-			reply = s.handler(ctx, args)
-		} else {
-			reply = resp.Errorf("ERR unknown command '%s'", args[0])
+		select {
+		case reply = <-replyCh:
+		case <-ctx.Done():
+			return
 		}
 
 		if err := w.WriteValue(reply); err != nil {

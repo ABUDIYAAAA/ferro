@@ -18,6 +18,11 @@ import (
 
 func startTestServer(t *testing.T, opts ...server.Option) (addr string, cancel context.CancelFunc) {
 	t.Helper()
+	return startTestServerWithConfig(t, config.NewConfig(), opts...)
+}
+
+func startTestServerWithConfig(t *testing.T, cfg config.Config, opts ...server.Option) (addr string, cancel context.CancelFunc) {
+	t.Helper()
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -28,7 +33,7 @@ func startTestServer(t *testing.T, opts ...server.Option) (addr string, cancel c
 	allOpts := append([]server.Option{
 		server.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}, opts...)
-	srv := server.New(config.NewConfig(), allOpts...)
+	srv := server.New(cfg, allOpts...)
 
 	done := make(chan struct{})
 	go func() {
@@ -78,8 +83,8 @@ func TestServerNoHandlerReturnsUnknownCommand(t *testing.T) {
 	}
 }
 
-func TestServerInlineAndPipelining(t *testing.T) {
-	// Echo back the decoded args as a RESP2 array to verify framing and pipelining.
+func TestServerPipelining(t *testing.T) {
+	// Echo back the decoded args as a RESP array to verify framing and pipelining.
 	echoArgs := func(_ context.Context, args []string) resp.Value {
 		elems := make([]resp.Value, len(args))
 		for i, a := range args {
@@ -97,8 +102,8 @@ func TestServerInlineAndPipelining(t *testing.T) {
 	defer conn.Close()
 
 	pipeline := strings.Join([]string{
-		"PING\r\n",
-		"SET key \"hello world\"\r\n",
+		"*1\r\n$4\r\nPING\r\n",
+		"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$11\r\nhello world\r\n",
 		"*2\r\n$3\r\nGET\r\n$3\r\nkey\r\n",
 	}, "")
 	if _, err := conn.Write([]byte(pipeline)); err != nil {
@@ -187,4 +192,112 @@ func TestServerConcurrentClients(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestServerEventLoopSerializesExecution(t *testing.T) {
+	// Plain non-atomic counter: -race will catch any concurrent execution.
+	counter := 0
+	addr, _ := startTestServer(t, server.WithHandler(func(_ context.Context, _ []string) resp.Value {
+		counter++
+		return resp.Integer(int64(counter))
+	}))
+
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			conn, err := net.DialTimeout("tcp", addr, time.Second)
+			if err != nil {
+				t.Errorf("dial: %v", err)
+				return
+			}
+			defer conn.Close()
+
+			r := resp.NewReader(conn)
+			w := resp.NewWriter(conn)
+			for range 25 {
+				if err := w.WriteValue(resp.Array(resp.BulkString("PING"))); err != nil {
+					t.Errorf("write: %v", err)
+					return
+				}
+				if err := w.Flush(); err != nil {
+					t.Errorf("flush: %v", err)
+					return
+				}
+				if _, err := r.ReadValue(); err != nil {
+					t.Errorf("read: %v", err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	if counter != 250 {
+		t.Errorf("counter = %d, want 250", counter)
+	}
+}
+
+func TestServerMaxClientsCap(t *testing.T) {
+	cfg := config.NewConfig()
+	cfg.MaxClients = 2
+	addr, _ := startTestServerWithConfig(t, cfg, server.WithHandler(func(_ context.Context, args []string) resp.Value {
+		return resp.PONG
+	}))
+
+	dialAndPing := func() (net.Conn, resp.Value, error) {
+		conn, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			return nil, resp.Value{}, err
+		}
+		w := resp.NewWriter(conn)
+		_ = w.WriteValue(resp.Array(resp.BulkString("PING")))
+		_ = w.Flush()
+		val, err := resp.NewReader(conn).ReadValue()
+		return conn, val, err
+	}
+
+	c1, v1, err := dialAndPing()
+	if err != nil || !reflect.DeepEqual(v1, resp.PONG) {
+		t.Fatalf("client 1: got (%+v, %v), want PONG", v1, err)
+	}
+	defer c1.Close()
+
+	c2, v2, err := dialAndPing()
+	if err != nil || !reflect.DeepEqual(v2, resp.PONG) {
+		t.Fatalf("client 2: got (%+v, %v), want PONG", v2, err)
+	}
+	defer c2.Close()
+
+	// 3rd client should be rejected with max clients error.
+	c3, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		t.Fatalf("dial client 3: %v", err)
+	}
+	defer c3.Close()
+
+	got, err := resp.NewReader(c3).ReadValue()
+	if err != nil {
+		t.Fatalf("read client 3 rejection: %v", err)
+	}
+	if got.Type != resp.TypeError || !strings.Contains(got.Str, "max number of clients reached") {
+		t.Errorf("client 3 got %+v, want max clients error", got)
+	}
+
+	// Closing one client frees a slot.
+	_ = c1.Close()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		c4, v4, err := dialAndPing()
+		if err == nil && reflect.DeepEqual(v4, resp.PONG) {
+			_ = c4.Close()
+			return
+		}
+		if c4 != nil {
+			_ = c4.Close()
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("expected a new client to succeed after a slot freed up")
 }

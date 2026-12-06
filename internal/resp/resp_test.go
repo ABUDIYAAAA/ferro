@@ -429,12 +429,10 @@ func TestEncodeAndRoundTrip(t *testing.T) {
 	}
 }
 
-func TestReadCommandMultibulkAndInline(t *testing.T) {
+func TestReadCommand(t *testing.T) {
 	stream := strings.Join([]string{
 		"*1\r\n$4\r\nPING\r\n",
-		"\r\n",
-		"SET mykey \"hello world\"\r\n",
-		"ECHO 'single quoted \\'text\\''\r\n",
+		"*3\r\n$3\r\nSET\r\n$5\r\nmykey\r\n$11\r\nhello world\r\n",
 		"*2\r\n$3\r\nGET\r\n$5\r\nmykey\r\n",
 	}, "")
 
@@ -443,7 +441,6 @@ func TestReadCommandMultibulkAndInline(t *testing.T) {
 	wantCmds := [][]string{
 		{"PING"},
 		{"SET", "mykey", "hello world"},
-		{"ECHO", "single quoted 'text'"},
 		{"GET", "mykey"},
 	}
 
@@ -462,10 +459,10 @@ func TestReadCommandMultibulkAndInline(t *testing.T) {
 	}
 }
 
-func TestReadCommandUnbalancedQuotes(t *testing.T) {
-	r := resp.NewReader(strings.NewReader("SET key \"unterminated\r\n"))
-	if _, err := r.ReadCommand(); !errors.Is(err, resp.ErrUnbalancedQuotes) {
-		t.Errorf("expected ErrUnbalancedQuotes, got %v", err)
+func TestReadCommandRejectsInline(t *testing.T) {
+	r := resp.NewReader(strings.NewReader("PING\r\n"))
+	if _, err := r.ReadCommand(); !errors.Is(err, resp.ErrInvalidType) {
+		t.Errorf("expected ErrInvalidType for inline command, got %v", err)
 	}
 }
 

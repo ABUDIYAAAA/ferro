@@ -91,6 +91,21 @@ func TestPingCommand(t *testing.T) {
 			raw:  []string{},
 			want: resp.Error("ERR empty command"),
 		},
+		{
+			name: "echo_message",
+			raw:  []string{"ECHO", "hello ferro"},
+			want: resp.BulkString("hello ferro"),
+		},
+		{
+			name: "echo_missing_arg",
+			raw:  []string{"ECHO"},
+			want: resp.Error("ERR wrong number of arguments for 'echo' command"),
+		},
+		{
+			name: "echo_too_many_args",
+			raw:  []string{"ECHO", "a", "b"},
+			want: resp.Error("ERR wrong number of arguments for 'echo' command"),
+		},
 	}
 
 	for _, tc := range tests {

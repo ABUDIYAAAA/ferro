@@ -7,21 +7,24 @@ import (
 )
 
 const (
-	DefaultHost = "0.0.0.0"
-	DefaultPort = 7379
+	DefaultHost       = "0.0.0.0"
+	DefaultPort       = 7379
+	DefaultMaxClients = 10_000
 )
 
 // Config defines the runtime configuration for the ferro server.
 type Config struct {
-	Host string
-	Port int
+	Host       string
+	Port       int
+	MaxClients int
 }
 
 // NewConfig returns a Config populated with default values.
 func NewConfig() Config {
 	return Config{
-		Host: DefaultHost,
-		Port: DefaultPort,
+		Host:       DefaultHost,
+		Port:       DefaultPort,
+		MaxClients: DefaultMaxClients,
 	}
 }
 

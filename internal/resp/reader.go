@@ -37,45 +37,24 @@ func (r *Reader) ReadValue() (Value, error) {
 	return r.readValue(0)
 }
 
-// ReadCommand reads a client command, supporting both standard RESP multibulk
-// arrays (*...) and Redis inline commands (e.g., "PING\r\n").
-// Empty inline lines are skipped automatically.
+// ReadCommand reads a RESP multibulk array command (*...) from the stream.
 // Returns io.EOF when the client closes the connection cleanly.
 func (r *Reader) ReadCommand() ([]string, error) {
-	for {
-		b, err := r.rd.Peek(1)
-		if err != nil {
-			return nil, err
-		}
-
-		if b[0] == PrefixArray {
-			val, err := r.readValue(0)
-			if err != nil {
-				return nil, err
-			}
-			if val.Null || len(val.Array) == 0 {
-				continue
-			}
-			args := make([]string, len(val.Array))
-			for i, elem := range val.Array {
-				if elem.Type != TypeBulkString || elem.Null {
-					return nil, fmt.Errorf("%w: command array element %d must be a non-null bulk string", ErrInvalidType, i)
-				}
-				args[i] = elem.Str
-			}
-			return args, nil
-		}
-
-		args, err := r.readInline()
-		if err != nil {
-			return nil, err
-		}
-		if len(args) == 0 {
-			// Redis ignores empty inline lines.
-			continue
-		}
-		return args, nil
+	val, err := r.readValue(0)
+	if err != nil {
+		return nil, err
 	}
+	if val.Type != TypeArray || val.Null || len(val.Array) == 0 {
+		return nil, fmt.Errorf("%w: expected non-empty RESP array command", ErrInvalidType)
+	}
+	args := make([]string, len(val.Array))
+	for i, elem := range val.Array {
+		if elem.Type != TypeBulkString || elem.Null {
+			return nil, fmt.Errorf("%w: command array element %d must be a non-null bulk string", ErrInvalidType, i)
+		}
+		args[i] = elem.Str
+	}
+	return args, nil
 }
 
 func (r *Reader) readValue(depth int) (Value, error) {
@@ -544,115 +523,6 @@ func (r *Reader) readCRLFLine() (string, error) {
 		return "", ErrInvalidCRLF
 	}
 	return line[:len(line)-2], nil
-}
-
-// readInline reads a Redis inline command line (terminated by \n or \r\n)
-// and splits it into arguments, honoring single and double quotes.
-func (r *Reader) readInline() ([]string, error) {
-	line, err := r.rd.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	if len(line) == 0 {
-		return nil, io.EOF
-	}
-	if len(line) > MaxInlineSize {
-		return nil, ErrInlineTooLong
-	}
-	return splitInlineArgs(strings.TrimRight(line, "\r\n"))
-}
-
-// splitInlineArgs tokenizes a Redis inline command line.
-func splitInlineArgs(line string) ([]string, error) {
-	var args []string
-	i := 0
-	n := len(line)
-
-	for i < n {
-		for i < n && (line[i] == ' ' || line[i] == '\t') {
-			i++
-		}
-		if i >= n {
-			break
-		}
-
-		var arg strings.Builder
-		switch line[i] {
-		case '"':
-			i++
-			closed := false
-			for i < n {
-				c := line[i]
-				if c == '\\' && i+1 < n {
-					i++
-					switch line[i] {
-					case 'n':
-						arg.WriteByte('\n')
-					case 'r':
-						arg.WriteByte('\r')
-					case 't':
-						arg.WriteByte('\t')
-					case 'b':
-						arg.WriteByte('\b')
-					case 'a':
-						arg.WriteByte('\a')
-					default:
-						arg.WriteByte(line[i])
-					}
-					i++
-					continue
-				}
-				if c == '"' {
-					closed = true
-					i++
-					break
-				}
-				arg.WriteByte(c)
-				i++
-			}
-			if !closed {
-				return nil, ErrUnbalancedQuotes
-			}
-			if i < n && line[i] != ' ' && line[i] != '\t' {
-				return nil, ErrUnbalancedQuotes
-			}
-
-		case '\'':
-			i++
-			closed := false
-			for i < n {
-				c := line[i]
-				if c == '\\' && i+1 < n && line[i+1] == '\'' {
-					arg.WriteByte('\'')
-					i += 2
-					continue
-				}
-				if c == '\'' {
-					closed = true
-					i++
-					break
-				}
-				arg.WriteByte(c)
-				i++
-			}
-			if !closed {
-				return nil, ErrUnbalancedQuotes
-			}
-			if i < n && line[i] != ' ' && line[i] != '\t' {
-				return nil, ErrUnbalancedQuotes
-			}
-
-		default:
-			for i < n && line[i] != ' ' && line[i] != '\t' {
-				arg.WriteByte(line[i])
-				i++
-			}
-		}
-
-		args = append(args, arg.String())
-	}
-
-	return args, nil
 }
 
 func parseRESPInt(s string) (int64, error) {
