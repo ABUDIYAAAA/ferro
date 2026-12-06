@@ -27,19 +27,37 @@ var (
 type Name string
 
 const (
-	Ping     Name = "PING"
-	Echo     Name = "ECHO"
-	Get      Name = "GET"
-	Set      Name = "SET"
-	SetEX    Name = "SETEX"
-	SetNX    Name = "SETNX"
-	Append   Name = "APPEND"
-	GetDel   Name = "GETDEL"
-	GetEX    Name = "GETEX"
-	GetRange Name = "GETRANGE"
-	GetSet   Name = "GETSET"
-	TTL      Name = "TTL"
-	Expire   Name = "EXPIRE"
+	// Connection commands
+	Ping Name = "PING"
+	Echo Name = "ECHO"
+
+	// String commands
+	Get         Name = "GET"
+	Set         Name = "SET"
+	SetEX       Name = "SETEX"
+	PSetEX      Name = "PSETEX"
+	SetNX       Name = "SETNX"
+	Append      Name = "APPEND"
+	StrLen      Name = "STRLEN"
+	Incr        Name = "INCR"
+	Decr        Name = "DECR"
+	IncrBy      Name = "INCRBY"
+	DecrBy      Name = "DECRBY"
+	IncrByFloat Name = "INCRBYFLOAT"
+	MGet        Name = "MGET"
+	MSet        Name = "MSET"
+	MSetNX      Name = "MSETNX"
+	GetDel      Name = "GETDEL"
+	GetEX       Name = "GETEX"
+	GetRange    Name = "GETRANGE"
+	Substr      Name = "SUBSTR"
+	SetRange    Name = "SETRANGE"
+	GetSet      Name = "GETSET"
+	LCS         Name = "LCS"
+
+	// Key commands
+	TTL    Name = "TTL"
+	Expire Name = "EXPIRE"
 )
 
 func (n Name) Lower() string {
@@ -116,15 +134,7 @@ func NewDefaultRouter(st *store.Store) *Router {
 	r := NewRouter()
 	r.Register(PingSpec())
 	r.Register(EchoSpec())
-	r.Register(GetSpec(st))
-	r.Register(SetSpec(st))
-	r.Register(SetEXSpec(st))
-	r.Register(SetNXSpec(st))
-	r.Register(AppendSpec(st))
-	r.Register(GetDelSpec(st))
-	r.Register(GetEXSpec(st))
-	r.Register(GetRangeSpec(st))
-	r.Register(GetSetSpec(st))
+	RegisterStringCommands(r, st)
 	r.Register(TTLSpec(st))
 	r.Register(ExpireSpec(st))
 	return r

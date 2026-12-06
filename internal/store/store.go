@@ -50,6 +50,18 @@ func (s *Store) Set(key, value string, ttl time.Duration) {
 	var expiresAt int64
 	if ttl > 0 {
 		expiresAt = s.now().Add(ttl).UnixNano()
+	}
+	s.SetWithExpireAt(key, value, expiresAt)
+}
+
+// SetWithExpireAt stores key -> value with an explicit expiration timestamp
+// (UnixNano; 0 means no expiration). A past timestamp deletes the key.
+func (s *Store) SetWithExpireAt(key, value string, expiresAt int64) {
+	if expiresAt > 0 && expiresAt <= s.now().UnixNano() {
+		s.deleteKey(key)
+		return
+	}
+	if expiresAt > 0 {
 		s.expires[key] = struct{}{}
 	} else {
 		delete(s.expires, key)
