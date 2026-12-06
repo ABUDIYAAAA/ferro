@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/ABUDIYAAAA/ferro/internal/config"
 	"github.com/ABUDIYAAAA/ferro/internal/resp"
@@ -34,6 +35,15 @@ func WithLogger(l *slog.Logger) Option {
 	return func(s *Server) { s.logger = l }
 }
 
+// WithOnTick registers a callback executed periodically inside the single-threaded
+// event loop (e.g. active TTL expiration).
+func WithOnTick(interval time.Duration, fn func()) Option {
+	return func(s *Server) {
+		s.tickInterval = interval
+		s.onTick = fn
+	}
+}
+
 type request struct {
 	args  []string
 	reply chan resp.Value
@@ -43,10 +53,12 @@ type request struct {
 // I/O and RESP framing, while executing all commands sequentially in a single
 // event loop goroutine.
 type Server struct {
-	cfg      config.Config
-	handler  Handler
-	logger   *slog.Logger
-	requests chan request
+	cfg          config.Config
+	handler      Handler
+	logger       *slog.Logger
+	tickInterval time.Duration
+	onTick       func()
+	requests     chan request
 
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{}
@@ -137,10 +149,19 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 
 // runEventLoop is the single goroutine that executes all commands sequentially.
 func (s *Server) runEventLoop(ctx context.Context) {
+	var tickCh <-chan time.Time
+	if s.onTick != nil && s.tickInterval > 0 {
+		ticker := time.NewTicker(s.tickInterval)
+		defer ticker.Stop()
+		tickCh = ticker.C
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-tickCh:
+			s.onTick()
 		case req := <-s.requests:
 			var reply resp.Value
 			if s.handler != nil {

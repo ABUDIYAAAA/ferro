@@ -27,11 +27,19 @@ var (
 type Name string
 
 const (
-	Ping Name = "PING"
-	Echo Name = "ECHO"
-	Get  Name = "GET"
-	Set  Name = "SET"
-	TTL  Name = "TTL"
+	Ping     Name = "PING"
+	Echo     Name = "ECHO"
+	Get      Name = "GET"
+	Set      Name = "SET"
+	SetEX    Name = "SETEX"
+	SetNX    Name = "SETNX"
+	Append   Name = "APPEND"
+	GetDel   Name = "GETDEL"
+	GetEX    Name = "GETEX"
+	GetRange Name = "GETRANGE"
+	GetSet   Name = "GETSET"
+	TTL      Name = "TTL"
+	Expire   Name = "EXPIRE"
 )
 
 func (n Name) Lower() string {
@@ -110,7 +118,15 @@ func NewDefaultRouter(st *store.Store) *Router {
 	r.Register(EchoSpec())
 	r.Register(GetSpec(st))
 	r.Register(SetSpec(st))
+	r.Register(SetEXSpec(st))
+	r.Register(SetNXSpec(st))
+	r.Register(AppendSpec(st))
+	r.Register(GetDelSpec(st))
+	r.Register(GetEXSpec(st))
+	r.Register(GetRangeSpec(st))
+	r.Register(GetSetSpec(st))
 	r.Register(TTLSpec(st))
+	r.Register(ExpireSpec(st))
 	return r
 }
 

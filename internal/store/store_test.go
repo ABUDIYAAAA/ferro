@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -41,5 +42,43 @@ func TestStoreGetSetTTL(t *testing.T) {
 	}
 	if ttl := s.TTL("temp"); ttl != -2 {
 		t.Fatalf("TTL(temp) after expiry = %d, want -2", ttl)
+	}
+}
+
+func TestStoreExpireSample(t *testing.T) {
+	s := New()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+
+	// 5 persistent keys + 50 expiring keys (5s) + 10 longer-lived keys (60s).
+	for i := range 5 {
+		s.Set(fmt.Sprintf("persist:%d", i), "v", 0)
+	}
+	for i := range 50 {
+		s.Set(fmt.Sprintf("short:%d", i), "v", 5*time.Second)
+	}
+	for i := range 10 {
+		s.Set(fmt.Sprintf("long:%d", i), "v", 60*time.Second)
+	}
+
+	// Before expiry: nothing should be deleted.
+	if deleted := s.ExpireSample(); deleted != 0 {
+		t.Fatalf("ExpireSample before expiry deleted %d, want 0", deleted)
+	}
+
+	// Advance past 5s: ExpireSample should actively sweep all 50 short keys
+	// while keeping the 5 persistent + 10 long keys.
+	now = now.Add(10 * time.Second)
+	for range 10 {
+		if s.ExpireSample() == 0 {
+			break
+		}
+	}
+
+	if got := s.Len(); got != 15 {
+		t.Fatalf("Len after active expiration = %d, want 15", got)
+	}
+	if len(s.expires) != 10 {
+		t.Fatalf("expires index len = %d, want 10", len(s.expires))
 	}
 }

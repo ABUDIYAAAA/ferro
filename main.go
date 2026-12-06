@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/ABUDIYAAAA/ferro/internal/command"
 	"github.com/ABUDIYAAAA/ferro/internal/config"
@@ -36,6 +37,7 @@ func main() {
 		cfg,
 		server.WithLogger(logger),
 		server.WithHandler(router.Execute),
+		server.WithOnTick(100*time.Millisecond, func() { st.ExpireSample() }),
 	)
 	if err := srv.ListenAndServe(ctx); err != nil {
 		logger.Error("server exited with error", "err", err)
