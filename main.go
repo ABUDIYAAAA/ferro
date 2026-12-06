@@ -11,6 +11,7 @@ import (
 	"github.com/ABUDIYAAAA/ferro/internal/command"
 	"github.com/ABUDIYAAAA/ferro/internal/config"
 	"github.com/ABUDIYAAAA/ferro/internal/server"
+	"github.com/ABUDIYAAAA/ferro/internal/store"
 )
 
 func parseFlags() config.Config {
@@ -29,7 +30,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	router := command.NewDefaultRouter()
+	st := store.New()
+	router := command.NewDefaultRouter(st)
 	srv := server.New(
 		cfg,
 		server.WithLogger(logger),

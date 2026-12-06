@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ABUDIYAAAA/ferro/internal/resp"
+	"github.com/ABUDIYAAAA/ferro/internal/store"
 )
 
 // UnlimitedArgs indicates a command accepts an unbounded number of arguments.
@@ -17,7 +18,9 @@ const UnlimitedArgs = -1
 
 var (
 	ErrEmptyCommand = errors.New("command: empty command")
-	ErrInvalidArg   = errors.New("command: invalid argument")
+	ErrInvalidArg   = errors.New("ERR value is not an integer or out of range")
+	ErrInvalidTTL   = errors.New("ERR invalid expire time in 'set' command")
+	ErrSyntax       = errors.New("ERR syntax error")
 )
 
 // Name is the canonical uppercase identifier of a command.
@@ -26,6 +29,9 @@ type Name string
 const (
 	Ping Name = "PING"
 	Echo Name = "ECHO"
+	Get  Name = "GET"
+	Set  Name = "SET"
+	TTL  Name = "TTL"
 )
 
 func (n Name) Lower() string {
@@ -98,10 +104,13 @@ func NewRouter() *Router {
 }
 
 // NewDefaultRouter returns a Router pre-registered with built-in commands.
-func NewDefaultRouter() *Router {
+func NewDefaultRouter(st *store.Store) *Router {
 	r := NewRouter()
 	r.Register(PingSpec())
 	r.Register(EchoSpec())
+	r.Register(GetSpec(st))
+	r.Register(SetSpec(st))
+	r.Register(TTLSpec(st))
 	return r
 }
 

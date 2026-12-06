@@ -8,6 +8,7 @@ import (
 
 	"github.com/ABUDIYAAAA/ferro/internal/command"
 	"github.com/ABUDIYAAAA/ferro/internal/resp"
+	"github.com/ABUDIYAAAA/ferro/internal/store"
 )
 
 func TestParseAndTypedArgs(t *testing.T) {
@@ -48,7 +49,7 @@ func TestParseAndTypedArgs(t *testing.T) {
 }
 
 func TestPingCommand(t *testing.T) {
-	router := command.NewDefaultRouter()
+	router := command.NewDefaultRouter(store.New())
 	ctx := context.Background()
 
 	tests := []struct {
@@ -115,5 +116,51 @@ func TestPingCommand(t *testing.T) {
 				t.Errorf("Execute(%q) = %+v, want %+v", tc.raw, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestGetSetTTLCommands(t *testing.T) {
+	router := command.NewDefaultRouter(store.New())
+	ctx := context.Background()
+
+	// Missing key
+	if got := router.Execute(ctx, []string{"GET", "foo"}); !reflect.DeepEqual(got, resp.NullBulkString()) {
+		t.Fatalf("GET missing = %+v, want NullBulkString", got)
+	}
+	if got := router.Execute(ctx, []string{"TTL", "foo"}); !reflect.DeepEqual(got, resp.Integer(-2)) {
+		t.Fatalf("TTL missing = %+v, want -2", got)
+	}
+
+	// Plain SET + GET + TTL (-1)
+	if got := router.Execute(ctx, []string{"SET", "foo", "bar"}); !reflect.DeepEqual(got, resp.OK) {
+		t.Fatalf("SET = %+v, want OK", got)
+	}
+	if got := router.Execute(ctx, []string{"GET", "foo"}); !reflect.DeepEqual(got, resp.BulkString("bar")) {
+		t.Fatalf("GET = %+v, want bar", got)
+	}
+	if got := router.Execute(ctx, []string{"TTL", "foo"}); !reflect.DeepEqual(got, resp.Integer(-1)) {
+		t.Fatalf("TTL no expiry = %+v, want -1", got)
+	}
+
+	// SET with EX + TTL
+	if got := router.Execute(ctx, []string{"SET", "temp", "val", "EX", "60"}); !reflect.DeepEqual(got, resp.OK) {
+		t.Fatalf("SET EX = %+v, want OK", got)
+	}
+	ttl := router.Execute(ctx, []string{"TTL", "temp"})
+	if ttl.Type != resp.TypeInteger || ttl.Int < 58 || ttl.Int > 60 {
+		t.Fatalf("TTL temp = %+v, want integer in [58, 60]", ttl)
+	}
+
+	// SET with PX
+	if got := router.Execute(ctx, []string{"SET", "temp_ms", "val", "PX", "5000"}); !reflect.DeepEqual(got, resp.OK) {
+		t.Fatalf("SET PX = %+v, want OK", got)
+	}
+
+	// Invalid SET options
+	if got := router.Execute(ctx, []string{"SET", "k", "v", "EX", "0"}); got.Type != resp.TypeError {
+		t.Fatalf("SET EX 0 = %+v, want error", got)
+	}
+	if got := router.Execute(ctx, []string{"SET", "k", "v", "BAD", "10"}); got.Type != resp.TypeError {
+		t.Fatalf("SET BAD = %+v, want error", got)
 	}
 }
