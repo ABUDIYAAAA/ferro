@@ -9,6 +9,24 @@ import (
 	"github.com/ABUDIYAAAA/ferro/internal/store"
 )
 
+// DelSpec returns the command Spec for DEL <key> [key ...].
+func DelSpec(st *store.Store) Spec {
+	return Spec{
+		Name:    Del,
+		MinArgs: 1,
+		MaxArgs: UnlimitedArgs,
+		Handler: func(_ context.Context, cmd Cmd) resp.Value {
+			var deleted int64
+			for _, key := range cmd.Args {
+				if st.Del(key) {
+					deleted++
+				}
+			}
+			return resp.Integer(deleted)
+		},
+	}
+}
+
 // TTLSpec returns the command Spec for TTL <key>.
 func TTLSpec(st *store.Store) Spec {
 	return Spec{

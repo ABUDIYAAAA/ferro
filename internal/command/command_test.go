@@ -132,3 +132,21 @@ func TestExpireAndTTLCommands(t *testing.T) {
 		t.Fatalf("EXPIRE bad flag = %+v, want error", got)
 	}
 }
+
+func TestDelCommand(t *testing.T) {
+	router := command.NewDefaultRouter(store.New())
+	ctx := context.Background()
+
+	router.Execute(ctx, []string{"MSET", "a", "1", "b", "2"})
+
+	// Deletes existing keys once, ignores missing and duplicates
+	if got := router.Execute(ctx, []string{"DEL", "a", "missing", "a", "b"}); !reflect.DeepEqual(got, resp.Integer(2)) {
+		t.Fatalf("DEL = %+v, want 2", got)
+	}
+	if got := router.Execute(ctx, []string{"DEL", "a"}); !reflect.DeepEqual(got, resp.Integer(0)) {
+		t.Fatalf("DEL already deleted = %+v, want 0", got)
+	}
+	if got := router.Execute(ctx, []string{"DEL"}); got.Type != resp.TypeError {
+		t.Fatalf("DEL no args = %+v, want error", got)
+	}
+}

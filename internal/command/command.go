@@ -56,6 +56,7 @@ const (
 	LCS         Name = "LCS"
 
 	// Key commands
+	Del    Name = "DEL"
 	TTL    Name = "TTL"
 	Expire Name = "EXPIRE"
 )
@@ -135,6 +136,7 @@ func NewDefaultRouter(st *store.Store) *Router {
 	r.Register(PingSpec())
 	r.Register(EchoSpec())
 	RegisterStringCommands(r, st)
+	r.Register(DelSpec(st))
 	r.Register(TTLSpec(st))
 	r.Register(ExpireSpec(st))
 	return r
